@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stable-Tec OS v1.0</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        :root { --pip-green: #4af626; --pip-bg: #051505; }
+        body { background-color:var(--pip-bg); color:var(--pip-green); font-family:'Consolas','Courier New',monospace; margin:0; overflow:hidden; text-shadow:0 0 2px var(--pip-green); }
+        .scanlines { position:fixed; top:0; left:0; width:100vw; height:100vh; background:linear-gradient(rgba(18,16,16,0) 50%,rgba(0,0,0,0.25) 50%),linear-gradient(90deg,rgba(255,0,0,0.06),rgba(0,255,0,0.02),rgba(0,0,255,0.06)); background-size:100% 4px,3px 100%; pointer-events:none; z-index:100; }
+        .container { padding:20px; height:100vh; box-sizing:border-box; display:flex; flex-direction:column; }
+        .hidden { display:none !important; }
+        input,button { background:transparent; border:1px solid var(--pip-green); color:var(--pip-green); padding:10px; font-family:inherit; font-size:16px; margin:5px 0; box-shadow:0 0 5px var(--pip-green) inset; cursor:pointer; }
+        input:focus { outline:none; background:rgba(74,246,38,0.1); }
+        button:hover { background:var(--pip-green); color:var(--pip-bg); }
+        #login-screen,#pipboy-screen { flex-grow:1; display:flex; flex-direction:column; }
+        #gm-screen { flex-grow:1; display:flex; flex-direction:column; overflow:hidden; }
+        #login-screen { justify-content:center; align-items:center; }
+        .logo { width:150px; height:150px; border:4px solid var(--pip-green); border-radius:50%; display:flex; justify-content:center; align-items:center; margin-bottom:20px; box-shadow:0 0 15px var(--pip-green); }
+        .nav-tabs { display:flex; border-bottom:2px solid var(--pip-green); margin-bottom:20px; min-height:42px; gap:10px; padding-bottom:5px; }
+        .tab { padding:8px 15px; cursor:pointer; text-transform:uppercase; border:1px solid var(--pip-green); background:rgba(5,21,5,0.6); font-weight:bold; transition:background 0.2s; display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
+        .tab:hover { background:rgba(74,246,38,0.2); }
+        .tab.active { background:var(--pip-green); color:var(--pip-bg); box-shadow:0 0 8px var(--pip-green); }
+        .module-container { flex-grow:1; border:1px solid var(--pip-green); padding:20px; overflow-y:auto; position:relative; }
+        table { width:100%; border-collapse:collapse; }
+        th,td { border:1px solid var(--pip-green); padding:10px; text-align:left; vertical-align:top; }
+        details summary::-webkit-details-marker { display:none; }
+        ::-webkit-scrollbar { width:10px; }
+        ::-webkit-scrollbar-track { background:rgba(74,246,38,0.1); border-left:1px solid var(--pip-green); }
+        ::-webkit-scrollbar-thumb { background:var(--pip-green); }
+
+        /* ── GM NAV ── */
+        #gm-nav { display:flex; gap:8px; margin-bottom:14px; border-bottom:2px solid var(--pip-green); padding-bottom:8px; flex-shrink:0; flex-wrap:wrap; }
+        .gm-tab { padding:6px 16px; cursor:pointer; text-transform:uppercase; border:1px solid var(--pip-green); background:rgba(5,21,5,0.6); font-weight:bold; font-family:inherit; font-size:13px; transition:background 0.2s; color:var(--pip-green); box-shadow:none; margin:0; }
+        .gm-tab:hover { background:rgba(74,246,38,0.2); }
+        .gm-tab.active { background:var(--pip-green); color:var(--pip-bg); box-shadow:0 0 8px var(--pip-green); }
+        .gm-panel { display:none; flex-direction:column; flex:1; overflow:hidden; }
+        .gm-panel.active { display:flex; }
+        .gm-panel-scroll { overflow-y:auto; flex:1; padding-right:4px; }
+
+        /* ── GM QUESTS PANEL ── */
+        #gm-quest-panel { gap:16px; }
+        .gq-section { border:1px solid rgba(74,246,38,0.3); padding:14px; background:rgba(74,246,38,0.02); flex-shrink:0; }
+        .gq-section-title { font-size:10px; letter-spacing:3px; opacity:0.5; text-transform:uppercase; margin-bottom:10px; border-bottom:1px solid rgba(74,246,38,0.15); padding-bottom:6px; }
+        /* Список игроков с чекбоксами */
+        .gq-player-list { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+        .gq-player-chip { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border:1px solid rgba(74,246,38,0.4); cursor:pointer; font-size:12px; font-family:inherit; background:transparent; color:var(--pip-green); box-shadow:none; margin:0; transition:all 0.15s; }
+        .gq-player-chip.selected { background:var(--pip-green); color:#051505; border-color:var(--pip-green); }
+        .gq-player-chip:hover { background:rgba(74,246,38,0.2); }
+        /* Поле текста квеста */
+        #gq-quest-text { width:100%; box-sizing:border-box; padding:8px; font-family:inherit; font-size:13px; background:transparent; border:1px solid var(--pip-green); color:var(--pip-green); box-shadow:none; margin:0; resize:vertical; min-height:52px; }
+        #gq-quest-text:focus { outline:none; background:rgba(74,246,38,0.05); }
+        /* Кнопки действий */
+        .gq-actions { display:flex; gap:8px; margin-top:10px; }
+        .gq-actions button { margin:0; padding:6px 14px; font-size:12px; box-shadow:none; flex-shrink:0; }
+        /* Таблица активных квестов по игрокам */
+        #gq-active-table { width:100%; border-collapse:collapse; font-size:12px; }
+        #gq-active-table th { padding:6px 10px; text-align:left; border-bottom:1px solid rgba(74,246,38,0.3); font-size:10px; letter-spacing:2px; opacity:0.6; }
+        #gq-active-table td { padding:6px 10px; border-bottom:1px dotted rgba(74,246,38,0.15); vertical-align:top; }
+        .gq-quest-row-marker { font-size:13px; white-space:nowrap; }
+
+        /* ── GM MAP ── */
+        #gm-map-canvas-wrap { flex:1; position:relative; overflow:hidden; cursor:crosshair; background:#000; border:1px solid rgba(74,246,38,0.3); min-height:280px; }
+        #gm-map-canvas-inner { position:absolute; width:100%; height:100%; transform-origin:0 0; }
+        #gm-map-img { position:absolute; top:0; left:0; width:100%; height:100%; object-fit:contain; opacity:0.85; pointer-events:none; user-select:none; image-rendering:-webkit-optimize-contrast; image-rendering:crisp-edges; }
+        .scanline-gm-map { position:absolute; inset:0; pointer-events:none; z-index:2; background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,0.1) 3px,rgba(0,0,0,0.1) 4px); }
+        #gm-map-markers-overlay { position:absolute; inset:0; pointer-events:none; z-index:3; overflow:visible; }
+        .gm-map-marker { position:absolute; transform:translate(-50%,-50%); display:flex; align-items:center; justify-content:center; width:32px; height:32px; cursor:pointer; pointer-events:all; will-change:transform; }
+        .gm-map-marker:hover { filter:brightness(1.6); }
+        #gm-map-zoom-controls { position:absolute; right:10px; top:10px; display:flex; flex-direction:column; gap:4px; z-index:10; }
+        #gm-map-zoom-controls button { width:30px; height:30px; font-size:18px; padding:0; line-height:1; border:1px solid var(--pip-green); background:rgba(5,21,5,0.9); color:var(--pip-green); cursor:pointer; font-family:inherit; box-shadow:none; margin:0; }
+        #gm-map-zoom-controls button:hover { background:var(--pip-green); color:#051505; }
+        #gm-map-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 0; flex-shrink:0; border-bottom:1px solid rgba(74,246,38,0.2); margin-bottom:8px; }
+        #gm-map-toolbar select,#gm-map-toolbar input[type="text"] { background:transparent; border:1px solid var(--pip-green); color:var(--pip-green); padding:5px 8px; font-family:inherit; font-size:12px; box-shadow:none; margin:0; }
+        #gm-map-toolbar select option { background:#051505; }
+        #gm-map-markers-list { max-height:90px; overflow-y:auto; border:1px solid rgba(74,246,38,0.2); padding:5px 8px; margin-top:6px; font-size:11px; background:rgba(0,0,0,0.4); flex-shrink:0; }
+        #gm-map-legend { display:flex; flex-wrap:wrap; gap:12px; font-size:11px; opacity:0.5; margin-top:6px; flex-shrink:0; }
+    </style>
+</head>
+<body>
+<div class="scanlines"></div>
+<div class="container">
+
+    <!-- ЛОГИН -->
+    <div id="login-screen">
+        <div class="logo">
+            <svg viewBox="0 0 100 100" width="80" height="80">
+                <polygon points="50,0 60,35 95,25 70,50 95,75 60,65 50,100 40,65 5,75 30,50 5,25 40,35" fill="var(--pip-green)"/>
+            </svg>
+        </div>
+        <h2>STABLE-TEC OS v1.0</h2>
+        <div id="error-msg" style="color:#ff3333;margin-bottom:10px;"></div>
+        <input type="text" id="username" placeholder="Введите имя жителя..." maxlength="20">
+        <button onclick="login()">ВОЙТИ В СИСТЕМУ</button>
+        <br><br>
+        <button onclick="showGMLogin()" style="font-size:12px;border:none;box-shadow:none;">[Доступ Смотрителя]</button>
+    </div>
+
+    <!-- ЛОГИН GM -->
+    <div id="gm-login" class="hidden" style="text-align:center;margin-top:20vh;">
+        <h2>ВВЕДИТЕ КОД ДОСТУПА</h2>
+        <input type="password" id="gm-pass">
+        <button onclick="gmLogin()">АВТОРИЗАЦИЯ</button><br><br>
+        <button onclick="location.reload()" style="font-size:12px;border:none;box-shadow:none;">[Назад]</button>
+    </div>
+
+    <!-- ИГРОК -->
+    <div id="pipboy-screen" class="hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span id="player-name-display" style="font-weight:bold;font-size:1.2em;">ID: UNKNOWN</span>
+            <div>
+                <span id="clock" style="margin-right:20px;">00:00:00</span>
+                <button onclick="logout()" style="padding:5px 15px;font-size:14px;border:1px dashed var(--pip-green);">[ВЫЙТИ]</button>
+            </div>
+        </div>
+        <div class="nav-tabs" id="nav-tabs"></div>
+        <div id="module-content" class="module-container">
+            <h3 style="text-align:center;margin-top:50px;">ОЖИДАНИЕ ЗАГРУЗКИ МОДУЛЕЙ...</h3>
+        </div>
+    </div>
+
+    <!-- GM ЭКРАН -->
+    <div id="gm-screen" class="hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-shrink:0;margin-bottom:4px;">
+            <h2 style="margin:0;">ТЕРМИНАЛ СМОТРИТЕЛЯ</h2>
+            <button onclick="logout()" style="padding:5px 15px;margin:0;">ВЫЙТИ</button>
+        </div>
+        <div id="gm-nav">
+            <button class="gm-tab active" onclick="switchGMTab('players')">ЖИТЕЛИ</button>
+            <button class="gm-tab"        onclick="switchGMTab('quests')">КВЕСТЫ</button>
+            <button class="gm-tab"        onclick="switchGMTab('radio')">РАДИО</button>
+            <button class="gm-tab"        onclick="switchGMTab('map')">КАРТА</button>
+        </div>
+
+        <!-- ── ЖИТЕЛИ ── -->
+        <div id="gm-panel-players" class="gm-panel active">
+            <div class="gm-panel-scroll">
+                <table id="gm-players-table">
+                    <thead><tr><th style="width:25%;">Житель</th><th>Переписка</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ── КВЕСТЫ ── -->
+        <div id="gm-panel-quests" class="gm-panel" id="gm-quest-panel">
+            <div class="gm-panel-scroll" style="display:flex;flex-direction:column;gap:14px;padding-bottom:10px;">
+
+                <!-- Добавить квест -->
+                <div class="gq-section">
+                    <div class="gq-section-title">Выдать квест</div>
+
+                    <!-- Выбор игроков -->
+                    <div class="gq-section-title" style="margin-top:0;opacity:0.4;">Игроки (можно несколько):</div>
+                    <div class="gq-player-list" id="gq-player-chips">
+                        <span style="opacity:0.4;font-size:12px;">Нет подключённых игроков</span>
+                    </div>
+
+                    <!-- Текст квеста -->
+                    <div class="gq-section-title" style="margin-top:8px;opacity:0.4;">Задание:</div>
+                    <textarea id="gq-quest-text" placeholder="Введите текст задания..."></textarea>
+
+                    <div class="gq-actions">
+                        <button onclick="gqAddQuest()" style="flex:1;">ВЫДАТЬ ЗАДАНИЕ</button>
+                        <button onclick="gqDeselectAll()" style="color:#888;border-color:#888;">СНЯТЬ ВЫБОР</button>
+                    </div>
+                </div>
+
+                <!-- Активные квесты всех игроков -->
+                <div class="gq-section" style="flex:1;">
+                    <div class="gq-section-title">Активные задания</div>
+                    <div id="gq-active-quests-wrap">
+                        <span style="opacity:0.4;font-size:12px;">Нет активных заданий</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── РАДИО ── -->
+        <div id="gm-panel-radio" class="gm-panel">
+            <h3 style="margin-top:0;flex-shrink:0;">РАДИОСТАНЦИЯ СМОТРИТЕЛЯ</h3>
+            <div style="display:flex;gap:10px;margin-bottom:10px;flex-shrink:0;">
+                <input type="text" id="gm-radio-sender" placeholder="Имя станции" style="width:25%;">
+                <input type="text" id="gm-radio-msg" placeholder="Текст передачи..." style="flex-grow:1;">
+                <button onclick="sendRadioGM()">В ЭФИР</button>
+                <button onclick="clearRadioGM()" style="color:#ff3333;border-color:#ff3333;">ОЧИСТИТЬ</button>
+            </div>
+            <div style="font-size:12px;opacity:0.8;margin-bottom:5px;flex-shrink:0;">ИСТОРИЯ:</div>
+            <div id="gm-radio-history" style="flex:1;overflow-y:auto;border:1px solid rgba(74,246,38,0.4);padding:10px;background:rgba(0,0,0,0.5);">
+                <div style="opacity:0.5;">Ожидание истории...</div>
+            </div>
+        </div>
+
+        <!-- ── КАРТА ── -->
+        <div id="gm-panel-map" class="gm-panel">
+            <div style="display:flex;flex-direction:column;flex:1;overflow:hidden;">
+                <h3 style="margin:0 0 4px;flex-shrink:0;">КАРТА ОВЕРСИРА <span style="font-size:11px;opacity:0.5;">(метки видны всем игрокам)</span></h3>
+
+                <!-- Тулбар карты -->
+                <div id="gm-map-toolbar">
+                    <!-- Тип метки -->
+                    <select id="gm-marker-type" onchange="gmUpdateMarkerTypeUI()">
+                        <optgroup label="── Квесты ──">
+                            <option value="quest_normal">◈ Обычное задание</option>
+                            <option value="quest_important">◆ Важное задание</option>
+                            <option value="quest_critical">⬟ Критическое</option>
+                        </optgroup>
+                        <optgroup label="── Прочее ──">
+                            <option value="skull">☠ Опасность</option>
+                            <option value="star">★ Интерес</option>
+                            <option value="exclamation">! Внимание</option>
+                            <option value="eye">◉ Наблюдение</option>
+                            <option value="flag">⚑ Флаг</option>
+                            <option value="cross_gm">✛ Медпункт</option>
+                        </optgroup>
+                    </select>
+
+                    <!-- Цвет (скрывается при квестовых типах — цвет авто) -->
+                    <select id="gm-marker-color">
+                        <option value="#ff6b35">🟠 Оранжевый</option>
+                        <option value="#ff3333">🔴 Красный</option>
+                        <option value="#ffd700">🟡 Золотой</option>
+                        <option value="#4af626">🟢 Зелёный</option>
+                        <option value="#00bfff">🔵 Синий</option>
+                        <option value="#ff69b4">🩷 Розовый</option>
+                        <option value="#ffffff">⚪ Белый</option>
+                    </select>
+
+                    <input type="text" id="gm-marker-label" placeholder="Подпись..." style="width:150px;" maxlength="40">
+
+                    <!-- Привязка к квесту: игрок + квест (видна только для quest-типов) -->
+                    <span id="gm-quest-link-group" style="display:inline-flex;gap:6px;align-items:center;">
+                        <span style="font-size:10px;opacity:0.5;">Игрок:</span>
+                        <select id="gm-marker-link-player" style="max-width:140px;" onchange="gmUpdateQuestDropdown(this.value)">
+                            <option value="">— любой —</option>
+                        </select>
+                        <span style="font-size:10px;opacity:0.5;">Квест:</span>
+                        <select id="gm-marker-link-quest" style="max-width:190px;">
+                            <option value="">— не привязывать —</option>
+                        </select>
+                    </span>
+
+                    <button onclick="window.gmMapClearAll()" style="margin-left:auto;color:#ff3333;border-color:#ff3333;font-size:11px;padding:5px 10px;box-shadow:none;margin-top:0;">✕ ОЧИСТИТЬ ВСЕ</button>
+                </div>
+
+                <!-- Карта -->
+                <div id="gm-map-canvas-wrap">
+                    <div id="gm-map-canvas-inner">
+                        <img id="gm-map-img" src="/map.webp" crossorigin="anonymous" draggable="false" alt="Карта">
+                        <div class="scanline-gm-map"></div>
+                    </div>
+                    <div id="gm-map-markers-overlay"></div>
+                    <div id="gm-map-zoom-controls">
+                        <button onclick="gmMapZoom(0.25)">+</button>
+                        <button onclick="gmMapZoom(-0.25)">−</button>
+                        <button onclick="gmMapReset()" style="font-size:10px;">↺</button>
+                    </div>
+                    <div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);font-size:10px;opacity:0.3;pointer-events:none;white-space:nowrap;">
+                        ЛКМ — метка &nbsp;|&nbsp; зажать — перемещение &nbsp;|&nbsp; колесо — зум
+                    </div>
+                </div>
+
+                <div id="gm-map-legend">
+                    <span style="color:#4af626;">◈ Обычное</span>
+                    <span style="color:#ffd700;">◆ Важное</span>
+                    <span style="color:#ff3333;">⬟ Критическое</span>
+                    <span style="opacity:0.6;">☠ Опасность &nbsp; ★ Интерес &nbsp; ! Внимание &nbsp; ◉ Наблюд. &nbsp; ⚑ Флаг &nbsp; ✛ Мед.</span>
+                </div>
+                <div style="font-size:11px;opacity:0.5;margin-top:6px;flex-shrink:0;">Активные метки:</div>
+                <div id="gm-map-markers-list"><span style="opacity:0.4;">Меток нет</span></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const socket = io();
+    let myId = null, myState = null;
+
+    // Единственные часы — только здесь
+    setInterval(() => {
+        const now = new Date();
+        const t = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}`;
+        const c = document.getElementById('clock');
+        if (c) c.innerText = t;
+    }, 1000);
+
+    window.modules = {};
+    window.currentTab = null;
+
+    window.switchTab = function(tabName) {
+        if (!window.modules[tabName]) return;
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        const tabEl = document.getElementById(`tab-${tabName}`);
+        if (tabEl) tabEl.classList.add('active');
+        window.currentTab = tabName;
+        window.modules[tabName].render(document.getElementById('module-content'), myState);
+    };
+
+    // ── GM ВКЛАДКИ ──
+    let currentGMTab = 'players';
+    let gmMapReady   = false;
+    const GM_TABS    = ['players','quests','radio','map'];
+
+    window.switchGMTab = function(tab) {
+        currentGMTab = tab;
+        document.querySelectorAll('.gm-tab').forEach((b,i) => b.classList.toggle('active', GM_TABS[i] === tab));
+        document.querySelectorAll('.gm-panel').forEach(p => p.classList.remove('active'));
+        document.getElementById(`gm-panel-${tab}`)?.classList.add('active');
+        if (tab === 'quests') renderGQPanel();
+        if (tab === 'map') {
+            if (!gmMapReady) { gmMapReady = true; requestAnimationFrame(() => { initGMMapInteraction(); gmPositionAllMarkers(); }); }
+            else requestAnimationFrame(() => gmPositionAllMarkers());
+        }
+    };
+
+    // ── ИГРОК ──
+    window.onload = () => {
+        const s = localStorage.getItem('pipboy_name');
+        if (s) socket.emit('player_login', { username: s });
+    };
+    function login() {
+        const u = document.getElementById('username').value.trim();
+        if (u) socket.emit('player_login', { username: u });
+    }
+    function logout() { localStorage.removeItem('pipboy_name'); location.reload(); }
+
+    socket.on('login_success', data => {
+        myId = data.id; myState = data.state;
+        localStorage.setItem('pipboy_name', data.username);
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('pipboy-screen').classList.remove('hidden');
+        document.getElementById('player-name-display').innerText = data.username.toUpperCase();
+        const tabs = Object.keys(window.modules);
+        if (!window.currentTab && tabs.length) window.switchTab(tabs[0]);
+        else if (window.modules[window.currentTab])
+            window.modules[window.currentTab].render(document.getElementById('module-content'), myState);
+    });
+    socket.on('login_error', msg => document.getElementById('error-msg').innerText = msg);
+
+    socket.on('server_event', ev => {
+        if (ev.type === 'state_update' && ev.target === myId) {
+            myState = ev.payload;
+            if (window.currentTab && window.modules[window.currentTab])
+                window.modules[window.currentTab].render(document.getElementById('module-content'), myState);
+        }
+    });
+
+    window.removePlayerQuest = function(idx) {
+        if (!myState?.home?.quests) return;
+        const q = [...myState.home.quests]; q.splice(idx,1);
+        socket.emit('player_update_state', { playerId: myId, newState: { home: { quests: q } } });
+    };
+    window.sendPlayerReply = function(msgText, targetNpc) {
+        if (msgText && myId && targetNpc) socket.emit('player_reply', { playerId: myId, message: msgText, targetNpc });
+    };
+
+    // ── РАДИО ──
+    window.radioLog = [];
+    socket.on('radio_history', h => { window.radioLog=h; updateRadioPreview(); updateGMRadioLog(); rerenderTab('radio'); });
+    socket.on('receive_radio', msg => { window.radioLog.push(msg); updateRadioPreview(); updateGMRadioLog(); rerenderTab('radio'); });
+    function updateRadioPreview() {
+        if (!window.radioLog.length) return;
+        const last = window.radioLog[window.radioLog.length-1];
+        if (!myState) myState={}; if (!myState.home) myState.home={};
+        myState.home.radio = `[${last.sender||'НЕИЗВЕСТНЫЙ'}]: ${last.message}`;
+        rerenderTab('home');
+    }
+    function updateGMRadioLog() {
+        const c = document.getElementById('gm-radio-history'); if (!c) return;
+        if (!window.radioLog.length) { c.innerHTML='<div style="opacity:0.5;">Эфир пуст...</div>'; return; }
+        c.innerHTML = [...window.radioLog].reverse().map(l =>
+            `<div style="margin-bottom:5px;border-bottom:1px dotted rgba(74,246,38,0.2);padding-bottom:5px;">
+                <span style="opacity:0.6">[${l.timestamp}]</span> <b style="color:#fff;">${l.sender||'НЕИЗВЕСТНЫЙ'}</b>: ${l.message}
+            </div>`).join('');
+    }
+    window.sendRadioGM = function() {
+        const s=document.getElementById('gm-radio-sender').value.trim()||'СИСТЕМА СТОЙЛА';
+        const m=document.getElementById('gm-radio-msg').value.trim(); if (!m) return;
+        socket.emit('send_radio',{sender:s,message:m});
+        document.getElementById('gm-radio-msg').value='';
+    };
+    window.clearRadioGM = function() {
+        if (confirm('Удалить всю историю радио?')) socket.emit('clear_radio_history');
+    };
+
+    // ── ЛС ──
+    window.dmLog = [];
+    window.gmDmLog = {};
+    socket.on('dm_history', h => { window.dmLog=h; updateDMPreview(); if(window.recalcMailBadge) window.recalcMailBadge(); rerenderTab('messages'); });
+    socket.on('receive_dm', msg => { window.dmLog.push(msg); updateDMPreview(); if(window.recalcMailBadge) window.recalcMailBadge(); rerenderTab('messages'); });
+    socket.on('gm_dm_history', h => {
+        window.gmDmLog=h;
+        if (!gmScreenHidden() && currentGMTab==='players') renderGMTable();
+    });
+    socket.on('gm_update_dm', data => {
+        window.gmDmLog[data.playerId]=data.history;
+        if (!gmScreenHidden() && currentGMTab==='players') renderGMTable();
+    });
+    function updateDMPreview() {
+        if (!window.dmLog.length) return;
+        const last=window.dmLog[window.dmLog.length-1];
+        if (!myState) myState={}; if (!myState.home) myState.home={};
+        myState.home.messages=`[${last.fromPlayer?'ВЫ':(last.npcName||'НЕИЗВЕСТНЫЙ')}]: ${last.message}`;
+        rerenderTab('home');
+    }
+
+    function gmScreenHidden() { return document.getElementById('gm-screen').classList.contains('hidden'); }
+    function rerenderTab(t) { if (window.currentTab===t && window.modules[t]) window.modules[t].render(document.getElementById('module-content'), myState); }
+
+    // ──────────────────────────────────────────
+    // GM КАРТА
+    // ──────────────────────────────────────────
+    window.mapState = { gmMarkers: [] };
+    const _gmMarkerEls = new Map();
+    let gmMapScale=1, gmMapOffX=0, gmMapOffY=0;
+    let _gmImgReady=false, _gmResizeTimer=null;
+
+    // Типы меток — символ + авто-цвет для квестов
+    const GM_MARKER_DEFS = {
+        quest_normal:    { sym:'◈', autoColor:'#4af626' },
+        quest_important: { sym:'◆', autoColor:'#ffd700' },
+        quest_critical:  { sym:'⬟', autoColor:'#ff3333' },
+        skull:           { sym:'☠', autoColor:null },
+        star:            { sym:'★', autoColor:null },
+        exclamation:     { sym:'!', autoColor:null },
+        eye:             { sym:'◉', autoColor:null },
+        flag:            { sym:'⚑', autoColor:null },
+        cross_gm:        { sym:'✛', autoColor:null },
+    };
+
+    function gmMarkerSym(type) { return GM_MARKER_DEFS[type]?.sym || '●'; }
+    function gmMarkerColor(m) {
+        const def = GM_MARKER_DEFS[m.type];
+        return (def?.autoColor) || m.color || '#ff6b35';
+    }
+
+    // При смене типа: прятать/показывать поле цвета
+    window.gmUpdateMarkerTypeUI = function() {
+        const type = document.getElementById('gm-marker-type')?.value;
+        const colorSel = document.getElementById('gm-marker-color');
+        if (!colorSel) return;
+        const isQuest = type && type.startsWith('quest_');
+        colorSel.style.opacity = isQuest ? '0.3' : '1';
+        colorSel.style.pointerEvents = isQuest ? 'none' : 'auto';
+    };
+
+    function gmGetImgRect() {
+        const wrap=document.getElementById('gm-map-canvas-wrap');
+        const img=document.getElementById('gm-map-img');
+        if (!wrap) return {left:0,top:0,width:1,height:1};
+        const cW=wrap.clientWidth, cH=wrap.clientHeight;
+        const aspect=(_gmImgReady&&img?.naturalWidth) ? img.naturalWidth/img.naturalHeight : 16/9;
+        let iW,iH;
+        if (cW/cH>aspect){iH=cH;iW=cH*aspect;}else{iW=cW;iH=cW/aspect;}
+        return {left:(cW-iW)/2,top:(cH-iH)/2,width:iW,height:iH};
+    }
+    function gmGetMinScale() {
+        const wrap=document.getElementById('gm-map-canvas-wrap'); if(!wrap) return 0.1;
+        const r=gmGetImgRect();
+        return Math.min(wrap.clientWidth/r.width, wrap.clientHeight/r.height)*0.9;
+    }
+    function gmNormToScreen(nx,ny) {
+        const r=gmGetImgRect();
+        return {sx:(r.left+nx*r.width)*gmMapScale+gmMapOffX, sy:(r.top+ny*r.height)*gmMapScale+gmMapOffY};
+    }
+    function gmScreenToNorm(sx,sy) {
+        const r=gmGetImgRect();
+        const lx=(sx-gmMapOffX)/gmMapScale, ly=(sy-gmMapOffY)/gmMapScale;
+        return {nx:(lx-r.left)/r.width, ny:(ly-r.top)/r.height};
+    }
+    function gmApplyTransform() {
+        const inner=document.getElementById('gm-map-canvas-inner');
+        if (inner) inner.style.transform=`translate(${gmMapOffX}px,${gmMapOffY}px) scale(${gmMapScale})`;
+        gmPositionAllMarkers();
+    }
+    window.gmMapZoom = function(delta) {
+        gmMapScale=Math.max(gmGetMinScale(),Math.min(20,gmMapScale+delta)); gmApplyTransform();
+    };
+    window.gmMapReset = function() { gmMapScale=1;gmMapOffX=0;gmMapOffY=0;gmApplyTransform(); };
+
+    function gmPositionAllMarkers() {
+        for (const m of window.mapState.gmMarkers) {
+            const el=_gmMarkerEls.get(m.id); if(!el) continue;
+            const {sx,sy}=gmNormToScreen(m.nx,m.ny);
+            el.style.left=sx+'px'; el.style.top=sy+'px';
+        }
+    }
+
+    function gmCreateMarkerEl(m) {
+        const el=document.createElement('div');
+        el.className='gm-map-marker'; el.dataset.id=m.id; el.title=m.label||'';
+        const sym=gmMarkerSym(m.type), color=gmMarkerColor(m);
+        el.innerHTML=`<span style="font-size:22px;color:${color};text-shadow:0 0 10px ${color};">${sym}</span>`;
+        if (m.label) {
+            const lb=document.createElement('div');
+            lb.style.cssText='position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:10px;background:rgba(5,21,5,0.93);border:1px solid rgba(74,246,38,0.45);padding:2px 7px;pointer-events:none;';
+            lb.textContent=m.label; el.appendChild(lb);
+        }
+        el.addEventListener('mousedown',e=>e.stopPropagation());
+        el.addEventListener('click',e=>{ e.stopPropagation(); if(confirm('Удалить эту метку?')) socket.emit('gm_remove_map_marker',m.id); });
+        return el;
+    }
+
+    function gmSyncMarkers() {
+        const overlay=document.getElementById('gm-map-markers-overlay'); if(!overlay) return;
+        const ids=new Set(window.mapState.gmMarkers.map(m=>m.id));
+        for(const [id,el] of _gmMarkerEls) { if(!ids.has(id)){el.remove();_gmMarkerEls.delete(id);} }
+        for(const m of window.mapState.gmMarkers) {
+            if(!_gmMarkerEls.has(m.id)){const el=gmCreateMarkerEl(m);overlay.appendChild(el);_gmMarkerEls.set(m.id,el);}
+        }
+        gmPositionAllMarkers(); gmRenderMarkersList();
+    }
+
+    function onGMMarkersChanged() {
+        gmSyncMarkers();
+        if (!gmScreenHidden() && currentGMTab==='quests') renderGQPanel();
+        rerenderTab('home');
+    }
+
+    socket.on('map_init',            d  => { window.mapState.gmMarkers=d.gmMarkers||[]; onGMMarkersChanged(); });
+    socket.on('map_gm_marker_add',   m  => { window.mapState.gmMarkers.push(m); onGMMarkersChanged(); });
+    socket.on('map_gm_marker_remove',id => { window.mapState.gmMarkers=window.mapState.gmMarkers.filter(m=>m.id!==id); onGMMarkersChanged(); });
+    socket.on('map_gm_markers_all',  ms => { window.mapState.gmMarkers=ms; onGMMarkersChanged(); });
+
+    function initGMMapInteraction() {
+        const wrap=document.getElementById('gm-map-canvas-wrap');
+        const img=document.getElementById('gm-map-img');
+        if (!wrap||wrap.dataset.inited) return;
+        wrap.dataset.inited='1';
+        _gmImgReady=img.complete&&!!img.naturalWidth;
+        if(!_gmImgReady) img.addEventListener('load',()=>{_gmImgReady=true;gmPositionAllMarkers();},{once:true});
+
+        let moved=false,mx0,my0,ox0,oy0;
+        wrap.addEventListener('mousedown',e=>{
+            if(e.button!==0) return;
+            moved=false;mx0=e.clientX;my0=e.clientY;ox0=gmMapOffX;oy0=gmMapOffY;
+            const mm=em=>{const dx=em.clientX-mx0,dy=em.clientY-my0;if(Math.abs(dx)>5||Math.abs(dy)>5){moved=true;gmMapOffX=ox0+dx;gmMapOffY=oy0+dy;gmApplyTransform();}};
+            const mu=eu=>{document.removeEventListener('mousemove',mm);document.removeEventListener('mouseup',mu);if(!moved)gmHandleClick(eu,wrap);};
+            document.addEventListener('mousemove',mm);document.addEventListener('mouseup',mu);
+        });
+        wrap.addEventListener('wheel',e=>{
+            e.preventDefault();
+            const r=wrap.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+            const d=e.deltaY<0?0.15:-0.15,minS=gmGetMinScale();
+            const ns=Math.max(minS,Math.min(20,gmMapScale+d)),ratio=ns/gmMapScale;
+            gmMapOffX=px-ratio*(px-gmMapOffX);gmMapOffY=py-ratio*(py-gmMapOffY);gmMapScale=ns;gmApplyTransform();
+        },{passive:false});
+        new ResizeObserver(()=>{clearTimeout(_gmResizeTimer);_gmResizeTimer=setTimeout(gmPositionAllMarkers,80);}).observe(wrap);
+        gmApplyTransform(); gmSyncMarkers();
+    }
+
+    function gmHandleClick(e,wrap) {
+        const r=wrap.getBoundingClientRect();
+        const {nx,ny}=gmScreenToNorm(e.clientX-r.left,e.clientY-r.top);
+        if(nx<0||nx>1||ny<0||ny>1) return;
+
+        const type=document.getElementById('gm-marker-type').value;
+        const def=GM_MARKER_DEFS[type];
+        const color=def?.autoColor || document.getElementById('gm-marker-color').value;
+        const label=document.getElementById('gm-marker-label').value.trim();
+        const linkedPlayer=document.getElementById('gm-marker-link-player').value;
+        const linkedQuest=document.getElementById('gm-marker-link-quest').value;
+
+        socket.emit('gm_add_map_marker',{
+            type, color, nx, ny,
+            label: label||linkedQuest||'',
+            linkedPlayers: linkedPlayer ? [linkedPlayer] : [],
+            linkedQuest: linkedQuest||null
+        });
+        document.getElementById('gm-marker-label').value='';
+    }
+
+    function gmRenderMarkersList() {
+        const list=document.getElementById('gm-map-markers-list'); if(!list) return;
+        if(!window.mapState.gmMarkers.length){list.innerHTML='<span style="opacity:0.4;">Меток нет</span>';return;}
+        list.innerHTML=window.mapState.gmMarkers.map(m=>{
+            const sym=gmMarkerSym(m.type),color=gmMarkerColor(m);
+            const linked=m.linkedQuest?` → ${m.linkedQuest.substring(0,25)}...`:'';
+            const players=(m.linkedPlayers||[]).map(pid=>gmPlayersData[pid]?.username||pid).join(', ');
+            return `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px dotted rgba(74,246,38,0.15);padding:3px 0;">
+                <span style="color:${color};margin-right:6px;">${sym}</span>
+                <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.label||'—'}${linked}${players?' ('+players+')':''}</span>
+                <button onclick="socket.emit('gm_remove_map_marker','${m.id}')" style="font-size:10px;padding:2px 6px;color:#ff3333;border-color:#ff3333;background:transparent;box-shadow:none;cursor:pointer;margin:0;">✕</button>
+            </div>`;
+        }).join('');
+    }
+
+    // Очистить все метки
+    window.gmMapClearAll = function() {
+        if (confirm('Удалить ВСЕ метки GM с карты?')) socket.emit('gm_clear_map_markers');
+    };
+
+    // ── Обновить дропдауны карты ──
+    function gmUpdatePlayerDropdown() {
+        const sel=document.getElementById('gm-marker-link-player'); if(!sel) return;
+        const cur=sel.value;
+        sel.innerHTML='<option value="">— любой —</option>';
+        for(const id in gmPlayersData){
+            const o=document.createElement('option'); o.value=id; o.textContent=gmPlayersData[id].username;
+            if(id===cur) o.selected=true; sel.appendChild(o);
+        }
+    }
+    window.gmUpdateQuestDropdown = function(playerId) {
+        const sel=document.getElementById('gm-marker-link-quest'); if(!sel) return;
+        sel.innerHTML='<option value="">— не привязывать —</option>';
+        if(!playerId||!gmPlayersData[playerId]) return;
+        (gmPlayersData[playerId]?.state?.home?.quests||[]).forEach(q=>{
+            const o=document.createElement('option'); o.value=q; o.textContent=q.length>42?q.substring(0,42)+'...':q; sel.appendChild(o);
+        });
+    };
+
+    // ──────────────────────────────────────────
+    // ПАНЕЛЬ КВЕСТОВ GM
+    // ──────────────────────────────────────────
+    let gqSelectedPlayers = new Set();
+
+    function renderGQPanel() {
+        renderGQChips();
+        renderGQActiveQuests();
+    }
+
+    function renderGQChips() {
+        const wrap=document.getElementById('gq-player-chips'); if(!wrap) return;
+        const ids=Object.keys(gmPlayersData);
+        if(!ids.length){wrap.innerHTML='<span style="opacity:0.4;font-size:12px;">Нет подключённых игроков</span>';return;}
+        wrap.innerHTML='';
+        for(const id of ids){
+            const btn=document.createElement('button');
+            btn.className='gq-player-chip'+(gqSelectedPlayers.has(id)?' selected':'');
+            btn.textContent=gmPlayersData[id].username;
+            btn.onclick=()=>{
+                if(gqSelectedPlayers.has(id)) gqSelectedPlayers.delete(id);
+                else gqSelectedPlayers.add(id);
+                renderGQChips();
+            };
+            wrap.appendChild(btn);
+        }
+    }
+
+    function renderGQActiveQuests() {
+        const wrap=document.getElementById('gq-active-quests-wrap'); if(!wrap) return;
+        const rows=[];
+        for(const id in gmPlayersData){
+            const p=gmPlayersData[id];
+            const quests=p.state?.home?.quests||[];
+            for(let i=0;i<quests.length;i++){
+                const q=quests[i];
+                const marker=window.mapState.gmMarkers.find(m=>m.linkedQuest===q&&(m.linkedPlayers||[]).includes(id));
+                rows.push({playerId:id,playerName:p.username,quest:q,idx:i,marker});
+            }
+        }
+        if(!rows.length){wrap.innerHTML='<span style="opacity:0.4;font-size:12px;">Нет активных заданий</span>';return;}
+
+        wrap.innerHTML=`<table id="gq-active-table">
+            <thead><tr>
+                <th>ИГРОК</th>
+                <th>ЗАДАНИЕ</th>
+                <th style="width:70px;text-align:center;">МЕТКА</th>
+                <th style="width:30px;"></th>
+            </tr></thead>
+            <tbody>${rows.map(r=>`
+                <tr>
+                    <td style="white-space:nowrap;">${r.playerName}</td>
+                    <td>${r.quest}</td>
+                    <td class="gq-quest-row-marker" style="text-align:center;">
+                        ${r.marker
+                            ? `<span style="color:${gmMarkerColor(r.marker)};" title="${r.marker.label||''}">
+                                ${gmMarkerSym(r.marker.type)}</span>`
+                            : '<span style="opacity:0.3;">—</span>'}
+                    </td>
+                    <td><button onclick="removeQuestGM('${r.playerId}',${r.idx})" style="padding:2px 6px;font-size:11px;color:#ff3333;border-color:#ff3333;box-shadow:none;margin:0;">X</button></td>
+                </tr>`).join('')}
+            </tbody>
+        </table>`;
+    }
+
+    window.gqAddQuest = function() {
+        const text=document.getElementById('gq-quest-text').value.trim();
+        if(!text){alert('Введите текст задания');return;}
+        if(!gqSelectedPlayers.size){alert('Выберите хотя бы одного игрока');return;}
+        for(const id of gqSelectedPlayers){
+            const cur=gmPlayersData[id]?.state?.home?.quests||[];
+            socket.emit('gm_update_player',{playerId:id,newState:{home:{quests:[...cur,text]}}});
+        }
+        document.getElementById('gq-quest-text').value='';
+    };
+    window.gqDeselectAll = function() { gqSelectedPlayers.clear(); renderGQChips(); };
+
+    // ──────────────────────────────────────────
+    // GM ЛОГИН И ТАБЛИЦА ЖИТЕЛЕЙ
+    // ──────────────────────────────────────────
+    function showGMLogin() {
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('gm-login').classList.remove('hidden');
+    }
+    function gmLogin() { socket.emit('gm_login',document.getElementById('gm-pass').value); }
+
+    let gmPlayersData = {};
+
+    socket.on('gm_login_success', data => {
+        document.getElementById('gm-login').classList.add('hidden');
+        document.getElementById('gm-screen').classList.remove('hidden');
+        gmPlayersData=data.players;
+        renderGMTable(); gmUpdatePlayerDropdown(); renderGQPanel();
+        socket.emit('map_request_init');
+    });
+
+    socket.on('gm_update_players', players => {
+        gmPlayersData=players;
+        if (!gmScreenHidden()) {
+            renderGMTable(); gmUpdatePlayerDropdown();
+            if(currentGMTab==='quests') renderGQPanel();
+        }
+    });
+
+    // Таблица жителей — только ЛС (квесты вынесены в отдельную вкладку)
+    function renderGMTable() {
+        const tbody=document.querySelector('#gm-players-table tbody'); if(!tbody) return;
+        tbody.innerHTML='';
+        for(const id in gmPlayersData){
+            const p=gmPlayersData[id];
+            const dms=window.gmDmLog[id]||[];
+            const dmHTML=dms.length
+                 ? dms.map((m, i) => `
+        <div style="margin-bottom:4px;border-bottom:1px solid rgba(74,246,38,0.1);padding-bottom:2px;${m.fromPlayer?'color:#fff;':''}">
+            <span style="opacity:0.6">[${m.timestamp}]</span>
+            <b>${m.fromPlayer?`ИГРОК → ${m.npcName||'НПС'}`:m.npcName}</b>: ${m.message}
+            <button 
+                onclick="deleteDMGM('${id}', ${i})"
+                style="margin-left:6px;font-size:10px;padding:2px 4px;color:#ff3333;border-color:#ff3333;background:transparent;cursor:pointer;">
+                X
+            </button>
+        </div>
+    `).join('')
+    : '<div style="opacity:0.5;">Нет сообщений</div>';
+
+            tbody.innerHTML+=`<tr>
+                <td>
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <div><strong style="font-size:1.2em;">${p.username}</strong><br><span style="font-size:10px;color:#aaa">ID: ${id}</span></div>
+                        <button onclick="deletePlayerGM('${id}')" style="color:#ff3333;border-color:#ff3333;font-size:12px;padding:5px;box-shadow:none;margin:0;">УДАЛИТЬ</button>
+                    </div>
+                </td>
+                <td>
+                    <div style="font-weight:bold;margin-bottom:6px;font-size:0.85em;opacity:0.7;">ПЕРЕПИСКА:</div>
+                    <div style="max-height:160px;overflow-y:auto;font-size:12px;margin-bottom:8px;border:1px solid rgba(74,246,38,0.2);padding:5px;background:rgba(0,0,0,0.4);">${dmHTML}</div>
+                    <div style="display:flex;gap:5px;margin-bottom:5px;">
+                        <input type="text" id="dm-npc-${id}" placeholder="НПС" style="width:32%;box-shadow:none;margin:0;">
+                        <input type="text" id="dm-msg-${id}" placeholder="Текст..." style="flex-grow:1;box-shadow:none;margin:0;">
+                    </div>
+                    <button onclick="sendDM('${id}')" style="font-size:12px;padding:5px 10px;width:100%;box-shadow:none;margin:0;">ОТПРАВИТЬ ЛС</button>
+                    <details style="margin-top:8px;cursor:pointer;color:#888;">
+                        <summary style="outline:none;font-size:11px;">Debug JSON</summary>
+                        <pre style="font-family:monospace;font-size:11px;white-space:pre-wrap;color:var(--pip-green);max-height:200px;overflow-y:auto;">${JSON.stringify(p.state,null,2)||'{}'}</pre>
+                    </details>
+                </td>
+            </tr>`;
+        }
+    }
+
+    window.removeQuestGM = function(playerId,idx) {
+        const q=gmPlayersData[playerId]?.state?.home?.quests; if(!q) return;
+        const upd=[...q]; upd.splice(idx,1);
+        socket.emit('gm_update_player',{playerId,newState:{home:{quests:upd}}});
+    };
+    window.deletePlayerGM = function(playerId) {
+        if(confirm('Удалить игрока безвозвратно?')) socket.emit('gm_delete_player',playerId);
+    };
+    window.deleteDMGM = function(playerId, index) {
+    if (confirm('Удалить это сообщение?')) {
+        socket.emit('gm_delete_dm', { playerId, index });
+    }
+};
+    window.sendDM = function(playerId) {
+        const npc=document.getElementById(`dm-npc-${playerId}`).value.trim();
+        const msg=document.getElementById(`dm-msg-${playerId}`).value.trim(); if(!msg) return;
+        socket.emit('send_dm',{targetId:playerId,npcName:npc||'СИСТЕМА СТОЙЛА',message:msg});
+        document.getElementById(`dm-msg-${playerId}`).value='';
+    };
+</script>
+
+<script src="/modules/home.js"></script>
+<script src="/modules/radio.js"></script>
+<script src="/modules/messages.js"></script>
+<script src="/modules/map.js"></script>
+</body>
+</html>
